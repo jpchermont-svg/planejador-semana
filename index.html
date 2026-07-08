@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Planejador da Semana</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Semana">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e241f" media="(prefers-color-scheme: dark)">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #edf0ec;
+    --surface: #ffffff;
+    --surface-muted: #f6f7f4;
+    --border: #dce1da;
+    --border-strong: #c7cfc4;
+    --ink: #1e2723;
+    --ink-soft: #5c685f;
+    --ink-faint: #8b968c;
+    --accent: #a8721f;
+    --accent-ink: #5b3e10;
+    --accent-soft: #f3e3c4;
+    --success: #3f7a5e;
+    --success-soft: #dceae2;
+    --danger: #b4483c;
+    --danger-soft: #f6dfda;
+    --shadow-1: 0 1px 2px rgba(30, 39, 35, 0.07);
+    --shadow-2: 0 6px 16px rgba(30, 39, 35, 0.08);
+    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171c18; --surface: #1e241f; --surface-muted: #232a24;
+      --border: #313a32; --border-strong: #3e4a40;
+      --ink: #e7eae4; --ink-soft: #a3afa5; --ink-faint: #6d786f;
+      --accent: #d9a24b; --accent-ink: #2b1f0c; --accent-soft: #3a2f17;
+      --success: #6fa98a; --success-soft: #24352c;
+      --danger: #d97567; --danger-soft: #3a2521;
+      --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3); --shadow-2: 0 8px 20px rgba(0, 0, 0, 0.38);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); -webkit-font-smoothing: antialiased; }
+  button, input { font-family: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .app { display: flex; flex-direction: column; height: 100%; min-height: 640px; }
+  [hidden] { display: none !important; }
+
+  /* ---- gate screens (config / auth) ---- */
+  .gate {
+    flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .gate-card {
+    width: 100%; max-width: 360px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 28px 26px; box-shadow: var(--shadow-2);
+  }
+  .gate-card h2 { font-family: var(--font-display); font-size: 20px; margin: 0 0 6px; text-wrap: balance; }
+  .gate-card p { font-size: 13.5px; color: var(--ink-soft); line-height: 1.5; margin: 0 0 18px; }
+  .gate-card label { display: block; font-size: 12px; color: var(--ink-soft); margin: 14px 0 5px; }
+  .gate-card input {
+    width: 100%; padding: 9px 11px; font-size: 13.5px; color: var(--ink); background: var(--surface-muted);
+    border: 1px solid var(--border-strong); border-radius: 8px;
+  }
+  .gate-card input:focus { border-color: var(--accent); background: var(--surface); }
+  .gate-btn {
+    margin-top: 18px; width: 100%; padding: 10px; font-size: 13.5px; font-weight: 600;
+    color: #fff; background: var(--accent); border: none; border-radius: 8px; transition: filter 0.12s ease;
+  }
+  .gate-btn:hover { filter: brightness(1.08); }
+  .gate-btn:disabled { opacity: 0.6; cursor: default; }
+  .gate-note { margin-top: 14px; font-size: 12px; color: var(--ink-faint); text-align: center; }
+  .gate-msg { margin-top: 14px; font-size: 12.5px; padding: 9px 11px; border-radius: 8px; }
+  .gate-msg.ok { background: var(--success-soft); color: var(--success); }
+  .gate-msg.err { background: var(--danger-soft); color: var(--danger); }
+  .gate-link { background: none; border: none; padding: 0; font-size: 12px; color: var(--ink-faint); text-decoration: underline; text-underline-offset: 2px; margin-top: 12px; }
+
+  /* ---- topbar ---- */
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 18px 28px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark { width: 26px; height: 26px; flex: none; color: var(--accent); }
+  .brand h1 { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: 0.2px; margin: 0; text-wrap: balance; }
+  .week-nav { display: flex; align-items: center; gap: 10px; }
+  .nav-btn { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 7px; color: var(--ink-soft); font-size: 16px; line-height: 1; transition: background 0.12s ease, color 0.12s ease; }
+  .nav-btn:hover { background: var(--border); color: var(--ink); }
+  .week-range { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink-soft); min-width: 168px; text-align: center; }
+  .today-btn { padding: 6px 14px; background: transparent; border: 1px solid var(--border-strong); border-radius: 7px; color: var(--ink); font-size: 13px; font-weight: 500; transition: border-color 0.12s ease, background 0.12s ease; }
+  .today-btn:hover { background: var(--surface-muted); border-color: var(--accent); }
+  .account { display: flex; align-items: center; gap: 10px; }
+  .account-email { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-faint); }
+  .icon-btn { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; background: none; border: 1px solid var(--border); border-radius: 7px; color: var(--ink-faint); font-size: 13px; transition: color 0.12s ease, border-color 0.12s ease; }
+  .icon-btn:hover { color: var(--ink); border-color: var(--border-strong); }
+  .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex: none; }
+  .sync-dot.off { background: var(--ink-faint); }
+
+  /* ---- board (same as original) ---- */
+  .board { flex: 1; display: flex; gap: 14px; padding: 20px 28px 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; align-items: stretch; }
+  .board::-webkit-scrollbar { height: 10px; }
+  .board::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; }
+  .column { scroll-snap-align: start; flex: 1 0 232px; max-width: 280px; display: flex; flex-direction: column; background: var(--surface-muted); border: 1px solid var(--border); border-radius: 12px; min-height: 0; overflow: hidden; }
+  .column.is-today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .column-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--border); flex: none; }
+  .column-head-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .column-day { font-family: var(--font-display); font-size: 16px; font-weight: 600; color: var(--ink); }
+  .column-date { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; color: var(--ink-faint); }
+  .today-chip { display: inline-block; margin-left: 6px; padding: 1px 6px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; color: var(--accent-ink); background: var(--accent-soft); border-radius: 4px; vertical-align: middle; transform: translateY(-1px); }
+  .column-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+  .column-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--ink-faint); }
+  .clear-done { font-size: 11px; color: var(--ink-faint); background: none; border: none; padding: 0; text-decoration: underline; text-underline-offset: 2px; transition: color 0.12s ease; }
+  .clear-done:hover { color: var(--danger); }
+  .card-list { flex: 1; overflow-y: auto; padding: 10px 10px 4px; display: flex; flex-direction: column; gap: 7px; min-height: 40px; }
+  .empty-hint { font-size: 12.5px; color: var(--ink-faint); font-style: italic; padding: 6px 4px; text-align: center; }
+  .card { display: flex; align-items: flex-start; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 8px 8px 9px; box-shadow: var(--shadow-1); cursor: grab; transition: box-shadow 0.12s ease, border-color 0.12s ease, opacity 0.12s ease; }
+  .card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-2); }
+  .card.dragging { opacity: 0.4; }
+  .card:active { cursor: grabbing; }
+  .card-check { flex: none; width: 17px; height: 17px; margin-top: 1px; border-radius: 5px; border: 1.5px solid var(--border-strong); background: var(--surface); display: flex; align-items: center; justify-content: center; padding: 0; transition: background 0.12s ease, border-color 0.12s ease; }
+  .card-check svg { width: 11px; height: 11px; opacity: 0; transition: opacity 0.1s ease; }
+  .card-check.checked { background: var(--success); border-color: var(--success); }
+  .card-check.checked svg { opacity: 1; }
+  .card-text { flex: 1; font-size: 13.5px; line-height: 1.4; color: var(--ink); word-break: break-word; padding: 1px 0; outline: none; }
+  .card-text[contenteditable="true"] { background: var(--surface-muted); border-radius: 4px; padding: 1px 3px; margin: -1px -3px; }
+  .card.done .card-text { color: var(--ink-faint); text-decoration: line-through; text-decoration-color: var(--border-strong); }
+  .card-delete { flex: none; width: 18px; height: 18px; border: none; background: none; color: var(--ink-faint); font-size: 15px; line-height: 1; border-radius: 4px; opacity: 0; transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease; }
+  .card:hover .card-delete, .card-delete:focus-visible { opacity: 1; }
+  .card-delete:hover { color: var(--danger); background: var(--danger-soft); }
+  .add-task { flex: none; padding: 8px 10px 12px; }
+  .add-task input { width: 100%; padding: 7px 9px; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 7px; }
+  .add-task input:focus { border-style: solid; border-color: var(--accent); }
+  .foot-note { flex: none; padding: 8px 28px 14px; font-size: 11.5px; color: var(--ink-faint); text-align: center; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  @media (max-width: 600px) { .topbar { padding: 14px 16px; } .board { padding: 14px 16px 10px; } .foot-note { padding: 6px 16px 12px; } .account-email { display: none; } }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- 1. Config gate: ask for Supabase project once per device -->
+  <div class="gate" id="configScreen" hidden>
+    <div class="gate-card">
+      <h2>Conectar sincronização</h2>
+      <p>Cole os dados do seu projeto Supabase (Settings → API). Ficam salvos só neste navegador — não precisa repetir depois.</p>
+      <label for="cfgUrl">Project URL</label>
+      <input id="cfgUrl" type="text" placeholder="https://xxxxx.supabase.co" autocomplete="off">
+      <label for="cfgKey">anon public key</label>
+      <input id="cfgKey" type="text" placeholder="eyJhbGciOi..." autocomplete="off">
+      <button class="gate-btn" id="cfgSave">Salvar e continuar</button>
+      <div class="gate-msg err" id="cfgMsg" hidden></div>
+    </div>
+  </div>
+
+  <!-- 2. Auth gate: magic link -->
+  <div class="gate" id="authScreen" hidden>
+    <div class="gate-card">
+      <h2>Entrar</h2>
+      <p>Digite seu e-mail para receber um link de acesso.</p>
+      <label for="authEmail">E-mail</label>
+      <input id="authEmail" type="email" placeholder="voce@exemplo.com" autocomplete="email">
+      <button class="gate-btn" id="authSend">Enviar link mágico</button>
+      <div class="gate-msg ok" id="authMsg" hidden></div>
+      <button class="gate-link" id="cfgReset">trocar projeto Supabase</button>
+    </div>
+  </div>
+
+  <!-- 3. Main app -->
+  <div id="appScreen" hidden style="display:contents">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="2.5" y="2.5" width="19" height="19" rx="4.5" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M7.5 12.3l3 3 6-6.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <h1>Semana</h1>
+      </div>
+      <div class="week-nav">
+        <button class="nav-btn" id="prevWeek" aria-label="Semana anterior">‹</button>
+        <div class="week-range" id="weekRange"></div>
+        <button class="nav-btn" id="nextWeek" aria-label="Próxima semana">›</button>
+        <button class="today-btn" id="todayBtn">Hoje</button>
+      </div>
+      <div class="account">
+        <span class="sync-dot" id="syncDot" title="sincronizado"></span>
+        <span class="account-email" id="accountEmail"></span>
+        <button class="icon-btn" id="logoutBtn" title="Sair" aria-label="Sair">⏻</button>
+      </div>
+    </header>
+    <main class="board" id="board"></main>
+    <footer class="foot-note">Suas tarefas ficam salvas na nuvem (Supabase) e sincronizam entre seus dispositivos.</footer>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var CONFIG_KEY = "planner.supabaseConfig.v1";
+  var DAY_LABELS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+  var MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+  var configScreen = document.getElementById("configScreen");
+  var authScreen = document.getElementById("authScreen");
+  var appScreen = document.getElementById("appScreen");
+  var board = document.getElementById("board");
+  var weekRangeEl = document.getElementById("weekRange");
+
+  var sb = null;
+  var tasks = [];
+  var weekOffset = 0;
+  var refetchTimer = null;
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function formatISO(date) { return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()); }
+  function getMonday(date) { var d = new Date(date); var day = d.getDay(); var diff = day === 0 ? -6 : 1 - day; d.setDate(d.getDate() + diff); d.setHours(0, 0, 0, 0); return d; }
+  function addDays(date, n) { var d = new Date(date); d.setDate(d.getDate() + n); return d; }
+  function isSameDay(a, b) { return formatISO(a) === formatISO(b); }
+  function getWeekDates() { var monday = addDays(getMonday(new Date()), weekOffset * 7); var dates = []; for (var i = 0; i < 7; i++) dates.push(addDays(monday, i)); return dates; }
+  function weekRangeLabel(start, end) {
+    var sameMonth = start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear();
+    var sameYear = start.getFullYear() === end.getFullYear();
+    if (sameMonth) return start.getDate() + "–" + end.getDate() + " " + MONTHS[start.getMonth()] + " " + start.getFullYear();
+    if (sameYear) return start.getDate() + " " + MONTHS[start.getMonth()] + " – " + end.getDate() + " " + MONTHS[end.getMonth()] + " " + start.getFullYear();
+    return start.getDate() + " " + MONTHS[start.getMonth()] + " " + start.getFullYear() + " – " + end.getDate() + " " + MONTHS[end.getMonth()] + " " + end.getFullYear();
+  }
+  function checkIconSVG() { return '<svg viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2 6.2l2.6 2.6L10 3" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'; }
+
+  // ---------- Step 1: Supabase config gate ----------
+
+  function loadConfig() {
+    try { return JSON.parse(localStorage.getItem(CONFIG_KEY)); } catch (e) { return null; }
+  }
+  function saveConfig(cfg) { localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); }
+
+  function showScreen(id) {
+    [configScreen, authScreen, appScreen].forEach(function (el) { el.hidden = el.id !== id; });
+  }
+
+  document.getElementById("cfgSave").addEventListener("click", function () {
+    var url = document.getElementById("cfgUrl").value.trim();
+    var key = document.getElementById("cfgKey").value.trim();
+    var msg = document.getElementById("cfgMsg");
+    if (!/^https:\/\/.+\.supabase\.co\/?$/.test(url) || key.length < 20) {
+      msg.textContent = "Confira a URL (https://xxxx.supabase.co) e a chave anon public.";
+      msg.hidden = false;
+      return;
+    }
+    saveConfig({ url: url.replace(/\/$/, ""), key: key });
+    location.reload();
+  });
+
+  document.getElementById("cfgReset").addEventListener("click", function () {
+    localStorage.removeItem(CONFIG_KEY);
+    location.reload();
+  });
+
+  // ---------- Step 2: auth gate ----------
+
+  document.getElementById("authSend").addEventListener("click", function () {
+    var email = document.getElementById("authEmail").value.trim();
+    var msg = document.getElementById("authMsg");
+    if (!email) return;
+    sb.auth.signInWithOtp({ email: email, options: { emailRedirectTo: location.href.split("#")[0] } })
+      .then(function (res) {
+        msg.className = "gate-msg " + (res.error ? "err" : "ok");
+        msg.textContent = res.error ? res.error.message : "Link enviado! Confira seu e-mail (" + email + ").";
+        msg.hidden = false;
+      });
+  });
+
+  document.getElementById("logoutBtn").addEventListener("click", function () { sb.auth.signOut(); });
+
+  // ---------- Step 3: board (Supabase-backed) ----------
+
+  function scheduleRefetch() {
+    clearTimeout(refetchTimer);
+    refetchTimer = setTimeout(function () { fetchTasks().then(render); }, 150);
+  }
+
+  function fetchTasks() {
+    return sb.from("tasks").select("*").order("order_index").then(function (res) {
+      tasks = (res.data || []).map(function (t) { return { id: t.id, date: t.date, text: t.text, done: t.done, order: t.order_index }; });
+    });
+  }
+
+  function render() {
+    var dates = getWeekDates();
+    var today = new Date();
+    weekRangeEl.textContent = weekRangeLabel(dates[0], dates[6]);
+    board.innerHTML = "";
+
+    dates.forEach(function (date, i) {
+      var iso = formatISO(date);
+      var dayTasks = tasks.filter(function (t) { return t.date === iso; }).sort(function (a, b) { return a.order - b.order; });
+      var isToday = isSameDay(date, today);
+      var pendingCount = dayTasks.filter(function (t) { return !t.done; }).length;
+      var doneCount = dayTasks.length - pendingCount;
+
+      var column = document.createElement("div");
+      column.className = "column" + (isToday ? " is-today" : "");
+
+      var head = document.createElement("div");
+      head.className = "column-head";
+      head.innerHTML =
+        '<div class="column-head-row"><span class="column-day">' + DAY_LABELS[i] + (isToday ? '<span class="today-chip">HOJE</span>' : '') + '</span>' +
+        '<span class="column-date">' + pad(date.getDate()) + '/' + pad(date.getMonth() + 1) + '</span></div>' +
+        '<div class="column-meta"><span class="column-count">' + pendingCount + ' pendente' + (pendingCount === 1 ? '' : 's') + '</span>' +
+        (doneCount > 0 ? '<button class="clear-done" data-date="' + iso + '">limpar concluídas</button>' : '<span></span>') + '</div>';
+      column.appendChild(head);
+
+      var list = document.createElement("div");
+      list.className = "card-list";
+      list.dataset.date = iso;
+
+      if (dayTasks.length === 0) {
+        var hint = document.createElement("div");
+        hint.className = "empty-hint";
+        hint.textContent = "Nenhuma tarefa";
+        list.appendChild(hint);
+      } else {
+        dayTasks.forEach(function (t) { list.appendChild(buildCard(t)); });
+      }
+
+      list.addEventListener("dragover", function (e) {
+        e.preventDefault();
+        var dragging = board.querySelector(".dragging");
+        if (!dragging) return;
+        var hint = list.querySelector(".empty-hint");
+        if (hint) hint.remove();
+        var after = getDragAfterElement(list, e.clientY);
+        if (after == null) list.appendChild(dragging); else list.insertBefore(dragging, after);
+      });
+
+      column.appendChild(list);
+
+      var addRow = document.createElement("div");
+      addRow.className = "add-task";
+      var input = document.createElement("input");
+      input.type = "text";
+      input.placeholder = "+ adicionar tarefa";
+      input.maxLength = 200;
+      input.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          var text = input.value.trim();
+          if (!text) return;
+          var maxOrder = tasks.filter(function (t) { return t.date === iso; }).reduce(function (m, t) { return Math.max(m, t.order); }, -1);
+          input.disabled = true;
+          sb.from("tasks").insert({ date: iso, text: text, done: false, order_index: maxOrder + 1 }).select().single()
+            .then(function (res) {
+              input.disabled = false;
+              if (res.error) { alert("Erro ao salvar: " + res.error.message); return; }
+              tasks.push({ id: res.data.id, date: res.data.date, text: res.data.text, done: res.data.done, order: res.data.order_index });
+              input.value = "";
+              render();
+              var reopened = board.querySelector('.add-task input[data-date="' + iso + '"]');
+              if (reopened) reopened.focus();
+            });
+        }
+      });
+      input.dataset.date = iso;
+      addRow.appendChild(input);
+      column.appendChild(addRow);
+
+      board.appendChild(column);
+    });
+  }
+
+  function buildCard(task) {
+    var card = document.createElement("div");
+    card.className = "card" + (task.done ? " done" : "");
+    card.draggable = true;
+    card.dataset.id = task.id;
+
+    var check = document.createElement("button");
+    check.className = "card-check" + (task.done ? " checked" : "");
+    check.setAttribute("aria-label", "Marcar como concluída");
+    check.innerHTML = checkIconSVG();
+    check.addEventListener("click", function () {
+      var newDone = !task.done;
+      sb.from("tasks").update({ done: newDone }).eq("id", task.id).then(function () {
+        task.done = newDone;
+        render();
+      });
+    });
+
+    var text = document.createElement("div");
+    text.className = "card-text";
+    text.textContent = task.text;
+    text.tabIndex = 0;
+    text.addEventListener("dblclick", function () {
+      text.contentEditable = "true";
+      text.dataset.original = task.text;
+      text.focus();
+      document.execCommand("selectAll", false, null);
+    });
+    text.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); text.blur(); }
+      if (e.key === "Escape") { text.textContent = text.dataset.original || task.text; text.blur(); }
+    });
+    text.addEventListener("blur", function () {
+      if (text.contentEditable !== "true") return;
+      text.contentEditable = "false";
+      var newText = text.textContent.trim();
+      if (!newText) {
+        sb.from("tasks").delete().eq("id", task.id).then(function () {
+          tasks = tasks.filter(function (t) { return t.id !== task.id; });
+          render();
+        });
+        return;
+      }
+      sb.from("tasks").update({ text: newText }).eq("id", task.id).then(function () {
+        task.text = newText;
+        text.textContent = newText;
+      });
+    });
+
+    var del = document.createElement("button");
+    del.className = "card-delete";
+    del.setAttribute("aria-label", "Excluir tarefa");
+    del.textContent = "×";
+    del.addEventListener("click", function () {
+      sb.from("tasks").delete().eq("id", task.id).then(function () {
+        tasks = tasks.filter(function (t) { return t.id !== task.id; });
+        render();
+      });
+    });
+
+    card.addEventListener("dragstart", function () { card.classList.add("dragging"); });
+    card.addEventListener("dragend", function () {
+      card.classList.remove("dragging");
+      var updates = [];
+      var byId = {}; tasks.forEach(function (t) { byId[t.id] = t; });
+      board.querySelectorAll(".card-list").forEach(function (list) {
+        var date = list.dataset.date;
+        list.querySelectorAll(".card").forEach(function (c, idx) {
+          var t = byId[c.dataset.id];
+          if (t && (t.date !== date || t.order !== idx)) {
+            t.date = date; t.order = idx;
+            updates.push(sb.from("tasks").update({ date: date, order_index: idx }).eq("id", t.id));
+          }
+        });
+      });
+      Promise.all(updates).then(render);
+    });
+
+    card.appendChild(check);
+    card.appendChild(text);
+    card.appendChild(del);
+    return card;
+  }
+
+  function getDragAfterElement(container, y) {
+    var elements = Array.prototype.slice.call(container.querySelectorAll(".card:not(.dragging)"));
+    return elements.reduce(function (closest, child) {
+      var box = child.getBoundingClientRect();
+      var offset = y - box.top - box.height / 2;
+      if (offset < 0 && offset > closest.offset) return { offset: offset, element: child };
+      return closest;
+    }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
+  }
+
+  board.addEventListener("click", function (e) {
+    var btn = e.target.closest(".clear-done");
+    if (!btn) return;
+    var date = btn.dataset.date;
+    var toDelete = tasks.filter(function (t) { return t.date === date && t.done; }).map(function (t) { return t.id; });
+    sb.from("tasks").delete().in("id", toDelete).then(function () {
+      tasks = tasks.filter(function (t) { return toDelete.indexOf(t.id) === -1; });
+      render();
+    });
+  });
+
+  document.getElementById("prevWeek").addEventListener("click", function () { weekOffset--; render(); });
+  document.getElementById("nextWeek").addEventListener("click", function () { weekOffset++; render(); });
+  document.getElementById("todayBtn").addEventListener("click", function () { weekOffset = 0; render(); });
+
+  // ---------- Boot ----------
+
+  function boot() {
+    var cfg = loadConfig();
+    if (!cfg) { showScreen("configScreen"); return; }
+
+    sb = window.supabase.createClient(cfg.url, cfg.key);
+
+    sb.auth.onAuthStateChange(function (event, session) {
+      if (session) {
+        history.replaceState(null, "", location.pathname);
+        document.getElementById("accountEmail").textContent = session.user.email;
+        showScreen("appScreen");
+        fetchTasks().then(render);
+        sb.channel("tasks-changes")
+          .on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, scheduleRefetch)
+          .subscribe();
+      } else {
+        showScreen("authScreen");
+      }
+    });
+
+    sb.auth.getSession().then(function (res) {
+      if (!res.data.session) showScreen("authScreen");
+    });
+  }
+
+  boot();
+  setupInstallAssets();
+
+  function roundedRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function buildIconDataURL(bg, accent) {
+    var size = 512; var canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
+    var ctx = canvas.getContext("2d");
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, size, size);
+    roundedRectPath(ctx, size * 0.08, size * 0.08, size * 0.84, size * 0.84, size * 0.19);
+    ctx.fillStyle = accent; ctx.fill();
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = size * 0.075; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(size * 0.32, size * 0.53); ctx.lineTo(size * 0.45, size * 0.66); ctx.lineTo(size * 0.70, size * 0.36); ctx.stroke();
+    return canvas.toDataURL("image/png");
+  }
+  function setupInstallAssets() {
+    var isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    var bg = isDark ? "#171c18" : "#edf0ec";
+    var accent = isDark ? "#d9a24b" : "#a8721f";
+    var icon = buildIconDataURL(bg, accent);
+    var appleIcon = document.createElement("link"); appleIcon.rel = "apple-touch-icon"; appleIcon.href = icon; document.head.appendChild(appleIcon);
+    var favicon = document.createElement("link"); favicon.rel = "icon"; favicon.href = icon; document.head.appendChild(favicon);
+    var manifest = { name: "Planejador da Semana", short_name: "Semana", start_url: location.pathname, scope: location.pathname, display: "standalone", background_color: bg, theme_color: accent, icons: [{ src: icon, sizes: "192x192", type: "image/png" }, { src: icon, sizes: "512x512", type: "image/png" }] };
+    var blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+    var manifestLink = document.createElement("link"); manifestLink.rel = "manifest"; manifestLink.href = URL.createObjectURL(blob); document.head.appendChild(manifestLink);
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(function () {});
+    }
+  }
+})();
+</script>
+</body>
+</html>
